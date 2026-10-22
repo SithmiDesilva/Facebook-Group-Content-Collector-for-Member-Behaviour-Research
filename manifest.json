@@ -1,0 +1,44 @@
+{
+  "manifest_version": 3,
+  "name": "TilliT Facebook Group Research Collector",
+  "version": "1.0.0",
+  "minimum_chrome_version": "114",
+  "description": "Human-operated, auditable Facebook group research collection.",
+  "permissions": ["storage", "sidePanel", "downloads"],
+  "host_permissions": ["https://www.facebook.com/*"],
+  "background": {
+    "service_worker": "service-worker.js",
+    "type": "module"
+  },
+  "action": {
+    "default_title": "Open research collector"
+  },
+  "side_panel": {
+    "default_path": "sidepanel/sidepanel.html"
+  },
+  "commands": {
+    "capture-current": {
+      "suggested_key": { "default": "Alt+Shift+C" },
+      "description": "Capture the selected post"
+    },
+    "skip-current": {
+      "suggested_key": { "default": "Alt+Shift+S" },
+      "description": "Skip the selected post"
+    },
+    "review-current": {
+      "suggested_key": { "default": "Alt+Shift+R" },
+      "description": "Mark the selected post for review"
+    }
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://www.facebook.com/*"],
+      "js": ["content/detector.js", "content/extractor.js", "content/overlay.js"],
+      "css": ["content/content.css"],
+      "run_at": "document_idle"
+    }
+  ],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'self'"
+  }
+}
