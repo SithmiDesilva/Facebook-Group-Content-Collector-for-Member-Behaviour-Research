@@ -3,6 +3,8 @@ import { resolve } from "node:path";
 import { runQA, validateRecords } from "../lib/qa.js";
 import { hashText } from "../lib/hash.js";
 import { readStoredZip } from "../lib/zip.js";
+import { buildAnalysisDataset } from "../lib/analysis.js";
+import { PACKAGE_FILES, REQUIRED_PACKAGE_FILES } from "../lib/export.js";
 
 const input = process.argv[2];
 if (!input) {
@@ -13,11 +15,7 @@ if (!input) {
     const files = await loadFiles(input);
     const manifest = files.has("run_manifest.json") ? JSON.parse(files.get("run_manifest.json")) : null;
     if (manifest) {
-      const required = [
-        "run_manifest.json", "dataset.jsonl", "posts.csv", "comments.csv",
-        "ledger.csv", "qa_report.json", "checksums.sha256", "README.txt"
-      ];
-      for (const name of required) if (!files.has(name)) {
+      for (const name of REQUIRED_PACKAGE_FILES) if (!files.has(name)) {
         console.error(`Package file is missing: ${name}`);
         process.exitCode = 1;
       }
@@ -54,10 +52,7 @@ if (!input) {
       errors.push("Package is missing checksums.sha256.");
     }
     if (manifest) {
-      const allowed = new Set([
-        "run_manifest.json", "dataset.jsonl", "posts.csv", "comments.csv",
-        "ledger.csv", "qa_report.json", "checksums.sha256", "README.txt", "audit_log.jsonl"
-      ]);
+      const allowed = new Set(PACKAGE_FILES);
       for (const name of files.keys()) if (!allowed.has(name)) errors.push(`Unexpected package file: ${name}`);
     }
 
@@ -65,6 +60,16 @@ if (!input) {
       const recordedQa = JSON.parse(files.get("qa_report.json"));
       if (recordedQa.status !== (qa?.status || "PASS")) errors.push("Recorded QA report status differs from independently computed QA.");
       if (recordedQa.errors?.length) errors.push(...recordedQa.errors.map((error) => `Recorded QA: ${error}`));
+    }
+    let analysis = null;
+    if (manifest && files.has("analysis_dataset.json")) {
+      // The analysis file must be exactly what the canonical dataset produces; it may not add or drop anything.
+      analysis = JSON.parse(files.get("analysis_dataset.json"));
+      const { export_type: _exportType, ...run } = manifest;
+      const rebuilt = buildAnalysisDataset(run, records, qa, { final });
+      if (JSON.stringify(rebuilt) !== JSON.stringify(analysis)) {
+        errors.push("analysis_dataset.json does not match the canonical dataset.jsonl.");
+      }
     }
     if (errors.length) {
       console.error(errors.join("\n"));
@@ -76,6 +81,10 @@ if (!input) {
         console.log(`Captured ${summary.captured_count} · skipped ${summary.skipped_count} · partial threads ${summary.partial_thread_count} · relevance-sorted ${summary.relevance_ranked_count} · overrides ${summary.warning_override_count}`);
         console.log(`Skip reasons: ${JSON.stringify(summary.skip_reason_distribution)}`);
         for (const warning of qa.warnings) console.log(`warning: ${warning}`);
+      }
+      if (analysis) {
+        const { ready_for_analysis: ready, not_ready_reasons: reasons } = analysis.completeness;
+        console.log(`analysis_dataset.json: ready_for_analysis=${ready}${reasons.length ? ` (${reasons.join(" ")})` : ""}`);
       }
     }
   } catch (error) {
@@ -90,10 +99,7 @@ async function loadFiles(path) {
   const info = await stat(absolute);
   if (info.isDirectory()) {
     const files = new Map();
-    for (const name of [
-      "run_manifest.json", "dataset.jsonl", "dataset.json", "posts.csv", "comments.csv",
-      "ledger.csv", "qa_report.json", "checksums.sha256", "README.txt", "audit_log.jsonl"
-    ]) {
+    for (const name of [...PACKAGE_FILES, "dataset.json"]) {
       try { files.set(name, await readFile(resolve(absolute, name), "utf8")); } catch (error) {
         if (error.code !== "ENOENT") throw error;
       }
