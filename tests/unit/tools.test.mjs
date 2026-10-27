@@ -5,10 +5,11 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 import { buildRunPackage } from "../../lib/export.js";
-import { SCHEMA_VERSION, TARGET_COUNT } from "../../lib/schema.js";
+import { SCHEMA_VERSION, DEFAULT_TARGET_COUNT } from "../../lib/schema.js";
 import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
 import { readStoredZip } from "../../lib/zip.js";
+import { hashText } from "../../lib/hash.js";
 
 const repo = resolve(fileURLToPath(new URL("../..", import.meta.url)));
 const node = process.execPath;
@@ -21,14 +22,14 @@ function finalRun(groupCode = "GF_US_01", runId = "2026-01-01_GF_US_01_TM03") {
     group_code: groupCode,
     group_url: `https://www.facebook.com/groups/${groupCode}/`,
     collector_id: "TM03",
-    target_count: TARGET_COUNT,
+    target_count: DEFAULT_TARGET_COUNT,
     post_order_label: "Newest posts first",
     started_at: "2026-01-01T00:00:00.000Z",
     first_encounter_url: "https://www.facebook.com/groups/example/posts/1/",
     first_encountered_at: "2026-01-01T00:01:00.000Z",
     completed_at: "2026-01-02T00:00:00.000Z",
-    encounter_count: TARGET_COUNT,
-    captured_count: TARGET_COUNT,
+    encounter_count: DEFAULT_TARGET_COUNT,
+    captured_count: DEFAULT_TARGET_COUNT,
     skipped_count: 0,
     review_count: 0,
     duplicate_count: 0,
@@ -38,7 +39,7 @@ function finalRun(groupCode = "GF_US_01", runId = "2026-01-01_GF_US_01_TM03") {
 }
 
 function makeRecords(groupCode, runId) {
-  return Array.from({ length: TARGET_COUNT }, (_, index) => ({
+  return Array.from({ length: DEFAULT_TARGET_COUNT }, (_, index) => ({
     record_id: `${groupCode}-record-${index + 1}`,
     run_id: runId,
     group_code: groupCode,
@@ -108,9 +109,9 @@ test("validates and deterministically merges final ZIPs while flagging cross-gro
       assert.deepEqual(await readFile(join(incoming, `${groupCode}.zip`)), originalPackages[index]);
     }
     const report = JSON.parse(await readFile(join(output, "merge_report.json"), "utf8"));
-    assert.equal(report.master_post_count, TARGET_COUNT * 2);
+    assert.equal(report.master_post_count, DEFAULT_TARGET_COUNT * 2);
     assert.equal(report.run_count, 2);
-    assert.equal(report.cross_group_duplicate_count, TARGET_COUNT);
+    assert.equal(report.cross_group_duplicate_count, DEFAULT_TARGET_COUNT);
     assert.ok(report.source_packages[0].package === "GF_US_01.zip");
     for (const filename of [
       "master_posts.jsonl", "master_posts.csv", "master_comments.csv",
@@ -118,8 +119,18 @@ test("validates and deterministically merges final ZIPs while flagging cross-gro
     ]) {
       assert.deepEqual(await readFile(join(output, filename)), await readFile(join(outputAgain, filename)));
     }
-    assert.equal((await readFile(join(output, "master_posts.jsonl"), "utf8")).trim().split("\n").length, TARGET_COUNT * 2);
+    assert.equal((await readFile(join(output, "master_posts.jsonl"), "utf8")).trim().split("\n").length, DEFAULT_TARGET_COUNT * 2);
     assert.equal(JSON.parse((await readFile(join(output, "master_posts.jsonl"), "utf8")).split("\n")[0]).cross_group_duplicate, true);
+
+    const groupAnalysis = JSON.parse(await readFile(join(output, "analysis", "GF_US_01__run-gf.json"), "utf8"));
+    assert.equal(groupAnalysis.completeness.ready_for_analysis, true);
+    assert.deepEqual(groupAnalysis.completeness.not_ready_reasons, []);
+    assert.equal(groupAnalysis.posts.length, DEFAULT_TARGET_COUNT);
+    assert.deepEqual(groupAnalysis.posts.map((post) => post.sample_sequence), Array.from({ length: DEFAULT_TARGET_COUNT }, (_, index) => index + 1));
+    const master = JSON.parse(await readFile(join(output, "master_analysis.json"), "utf8"));
+    assert.equal(master.all_groups_ready, true);
+    assert.equal(master.groups.length, 2);
+    assert.equal(master.groups_index[1].file, "analysis/VEGAN_US_01__run-vegan.json");
   } finally {
     await rm(temporary, { recursive: true, force: true });
   }
@@ -158,6 +169,19 @@ test("validator detects files edited after export", async () => {
     const tampered = spawnSync(node, [join(repo, "tools", "validate-export.mjs"), temporary], { encoding: "utf8" });
     assert.equal(tampered.status, 1);
     assert.match(tampered.stderr, /Checksum mismatch: posts\.csv/);
+    assert.match(valid.stdout, /ready_for_analysis=true/);
+
+    // Editing the analysis file (even with a recomputed checksum) is caught by rebuilding it from dataset.jsonl.
+    await writeFile(join(temporary, "posts.csv"), files["posts.csv"]);
+    const analysis = JSON.parse(files["analysis_dataset.json"]);
+    analysis.posts.pop();
+    const edited = `${JSON.stringify(analysis, null, 2)}\n`;
+    await writeFile(join(temporary, "analysis_dataset.json"), edited);
+    const checksums = files["checksums.sha256"].replace(/^[a-f0-9]{64}(?=  analysis_dataset\.json)/m, await hashText(edited));
+    await writeFile(join(temporary, "checksums.sha256"), checksums);
+    const forged = spawnSync(node, [join(repo, "tools", "validate-export.mjs"), temporary], { encoding: "utf8" });
+    assert.equal(forged.status, 1);
+    assert.match(forged.stderr, /analysis_dataset\.json does not match/);
   } finally {
     await rm(temporary, { recursive: true, force: true });
   }
