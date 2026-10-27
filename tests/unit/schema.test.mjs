@@ -1,10 +1,22 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createRecord, createRun, SKIP_REASONS, TARGET_COUNT } from "../../lib/schema.js";
+import { createRecord, createRun, SKIP_REASONS, DEFAULT_TARGET_COUNT, validateTargetCount } from "../../lib/schema.js";
 
 globalThis.chrome = { runtime: { getManifest: () => ({ version: "1.0.0" }) } };
 
-test("creates a versioned 150-post run with validated identifiers", () => {
+test("run targets default to 150 but accept any whole number in range, including typed text", () => {
+  const base = { groupCode: "G", groupUrl: "https://www.facebook.com/groups/g/", collectorId: "T", sortLabel: "New" };
+  assert.equal(createRun({ ...base, targetCount: 20 }).target_count, 20);
+  assert.equal(createRun({ ...base, targetCount: "300" }).target_count, 300);
+  assert.equal(createRun({ ...base, targetCount: " 1 " }).target_count, 1);
+  assert.deepEqual(createRun(base).target_history, []);
+  for (const invalid of [0, -5, 2.5, 10001, "", "abc", "12x", null]) {
+    assert.throws(() => createRun({ ...base, targetCount: invalid }), /whole number from 1 to 10000/, `rejects ${invalid}`);
+  }
+  assert.equal(validateTargetCount("75"), 75);
+});
+
+test("creates a versioned default-target run with validated identifiers", () => {
   const run = createRun({
     groupCode: "GF US 01",
     groupUrl: "https://www.facebook.com/groups/example/",
@@ -13,10 +25,9 @@ test("creates a versioned 150-post run with validated identifiers", () => {
   });
   assert.equal(run.group_code, "GF_US_01");
   assert.equal(run.collector_id, "TM03");
-  assert.equal(run.target_count, TARGET_COUNT);
+  assert.equal(run.target_count, DEFAULT_TARGET_COUNT);
   assert.equal(run.schema_version, "1.0.0");
   assert.throws(() => createRun({ groupCode: "", collectorId: "TM03" }), /required/);
-  assert.throws(() => createRun({ groupCode: "G", collectorId: "T", targetCount: 20 }), /exactly 150/);
 });
 
 test("creates privacy-minimised records and enforces skip reasons", () => {
