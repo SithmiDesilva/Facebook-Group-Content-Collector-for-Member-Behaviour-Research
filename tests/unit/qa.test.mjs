@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { runQA, validateRecord, validateRecords } from "../../lib/qa.js";
-import { SCHEMA_VERSION, TARGET_COUNT } from "../../lib/schema.js";
+import { SCHEMA_VERSION, DEFAULT_TARGET_COUNT } from "../../lib/schema.js";
 
 function makeRun() {
   return {
@@ -10,7 +10,7 @@ function makeRun() {
     run_id: "run-1",
     group_code: "GF_US_01",
     collector_id: "TM03",
-    target_count: TARGET_COUNT,
+    target_count: DEFAULT_TARGET_COUNT,
     group_url: "https://www.facebook.com/groups/example/",
     post_order_label: "Newest posts first",
     started_at: "2026-01-01T00:00:00.000Z"
@@ -67,16 +67,31 @@ test("reports missing required record fields", () => {
 });
 
 test("final QA passes exactly 150 records and fails at 149", () => {
-  const complete = Array.from({ length: TARGET_COUNT }, (_, index) => makeRecord(index + 1));
+  const complete = Array.from({ length: DEFAULT_TARGET_COUNT }, (_, index) => makeRecord(index + 1));
   assert.equal(runQA(makeRun(), complete, { final: true }).status, "PASS");
   const incomplete = runQA(makeRun(), complete.slice(0, -1), { final: true });
   assert.equal(incomplete.status, "FAIL");
   assert.ok(incomplete.errors.some((error) => error.includes("exactly 150")));
 });
 
+test("final QA uses the run's own target, smaller or larger than the default", () => {
+  const records = (count) => Array.from({ length: count }, (_, index) => makeRecord(index + 1));
+  const small = { ...makeRun(), target_count: 20 };
+  assert.equal(runQA(small, records(20), { final: true }).status, "PASS");
+  const short = runQA(small, records(19), { final: true });
+  assert.ok(short.errors.some((error) => error.includes("exactly 20 captured posts")));
+  const large = { ...makeRun(), target_count: 200 };
+  assert.equal(runQA(large, records(200), { final: true }).status, "PASS");
+  assert.equal(runQA(large, records(150), { final: true }).status, "FAIL");
+  assert.ok(runQA({ ...makeRun(), target_count: 0 }, []).errors.some((error) => error.includes("target_count")));
+  const changed = runQA({ ...small, target_history: [{ from: 150, to: 20, changed_at: "2026-01-01T00:00:00.000Z", note: "" }] }, records(20), { final: true });
+  assert.equal(changed.status, "PASS");
+  assert.ok(changed.warnings.some((warning) => warning.includes("Target was changed during the run: 150 -> 20")));
+});
+
 test("final QA refuses unresolved review items even when the target is met", () => {
-  const records = Array.from({ length: TARGET_COUNT }, (_, index) => makeRecord(index + 1));
-  records.push(makeRecord(TARGET_COUNT + 1, {
+  const records = Array.from({ length: DEFAULT_TARGET_COUNT }, (_, index) => makeRecord(index + 1));
+  records.push(makeRecord(DEFAULT_TARGET_COUNT + 1, {
     status: "NEEDS_REVIEW",
     sample_sequence: null
   }));
