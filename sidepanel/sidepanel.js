@@ -1,8 +1,11 @@
 import { buildRunPackage, packageFilename } from "../lib/export.js";
-import { CHECKPOINT_INTERVAL, SCHEMA_VERSION, SKIP_REASONS, TARGET_COUNT, createRun } from "../lib/schema.js";
+import {
+  CHECKPOINT_INTERVAL, DEFAULT_TARGET_COUNT, MAX_TARGET_COUNT, MIN_TARGET_COUNT, SCHEMA_VERSION, SKIP_REASONS, createRun,
+  validateTargetCount
+} from "../lib/schema.js";
 import {
   appendAction, correctRecord, createRun as persistRun, getActiveRun, listAudit, listRecords, listRuns, logAudit,
-  noteExtensionVersion, recapture, runSelfTest, setActiveRun, undoLastAction, updateRun
+  noteExtensionVersion, recapture, runSelfTest, setActiveRun, setTargetCount, undoLastAction, updateRun
 } from "../lib/storage.js";
 import { runQA } from "../lib/qa.js";
 import { createZip, readStoredZip } from "../lib/zip.js";
@@ -31,6 +34,10 @@ const ui = {
   runSummary: $("#run-summary"),
   progress: $("#progress"),
   progressPercent: $("#progress-percent"),
+  newTarget: $("#target-count"),
+  runTargetForm: $("#run-target-form"),
+  runTarget: $("#run-target"),
+  saveTarget: $("#save-target"),
   captured: $("#captured-count"),
   encountered: $("#encountered-count"),
   skipped: $("#skipped-count"),
@@ -90,6 +97,23 @@ ui.correctionStatus.addEventListener("change", () => {
   ui.correctionReasonLabel.hidden = ui.correctionStatus.value !== "SKIPPED";
 });
 
+// − / + buttons step the linked number input by 1 (Shift: 10), clamped to the input's min/max; typing also works.
+for (const button of document.querySelectorAll(".step")) {
+  button.addEventListener("click", (event) => {
+    const input = document.getElementById(button.dataset.target);
+    const step = Number(button.dataset.step) * (event.shiftKey ? 10 : 1);
+    const current = Number.parseInt(input.value, 10);
+    const base = Number.isInteger(current) ? current : Number(input.min) || MIN_TARGET_COUNT;
+    input.value = String(Math.min(Number(input.max) || MAX_TARGET_COUNT, Math.max(Number(input.min) || MIN_TARGET_COUNT, base + step)));
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+ui.runTarget.addEventListener("input", renderTargetControl);
+ui.runTargetForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  saveRunTarget();
+});
+
 ui.runForm.addEventListener("submit", async (event) => {
   event.preventDefault();
   try {
@@ -101,7 +125,7 @@ ui.runForm.addEventListener("submit", async (event) => {
       groupUrl: groupRootUrl(page.group_url),
       collectorId: $("#collector-id").value,
       sortLabel: $("#sort-label").value,
-      targetCount: TARGET_COUNT
+      targetCount: ui.newTarget.value
     });
     await persistRun(newRun);
     await refreshRunList();
@@ -221,11 +245,14 @@ function currentRecords() {
 function renderRun() {
   const current = currentRecords();
   const capturedRecords = current.filter((record) => CAPTURE_STATUSES.includes(record.status));
-  const target = run?.target_count || TARGET_COUNT;
+  const target = run?.target_count || DEFAULT_TARGET_COUNT;
   ui.captured.textContent = `${capturedRecords.length} / ${target}`;
   ui.progress.max = target;
-  ui.progress.value = capturedRecords.length;
-  ui.progressPercent.textContent = `${((capturedRecords.length / target) * 100).toFixed(1)}%`;
+  ui.progress.value = Math.min(capturedRecords.length, target);
+  ui.progressPercent.textContent = `${Math.min(100, (capturedRecords.length / target) * 100).toFixed(1)}%`;
+  // Keep a value the collector is still editing; otherwise show the saved target.
+  if (document.activeElement !== ui.runTarget && ui.saveTarget.disabled) ui.runTarget.value = String(target);
+  ui.runTarget.min = String(Math.max(MIN_TARGET_COUNT, capturedRecords.length));
   ui.encountered.textContent = String(run?.encounter_count || 0);
   ui.skipped.textContent = String(current.filter((record) => record.status === "SKIPPED").length);
   ui.review.textContent = String(current.filter((record) => record.status === "NEEDS_REVIEW").length);
@@ -249,6 +276,31 @@ function renderRun() {
   $("#run-qa").disabled = !run;
   ui.checkpointButton.disabled = !run || actionInProgress;
   ui.checkpointButton.textContent = finalised ? "RE-EXPORT FINAL" : "EXPORT CHECKPOINT";
+  for (const control of ui.runTargetForm.querySelectorAll("input, .step")) control.disabled = disabled;
+  renderTargetControl();
+}
+
+function renderTargetControl() {
+  const editable = Boolean(run) && !run.completed_at && !actionInProgress;
+  ui.saveTarget.disabled = !editable || String(ui.runTarget.value).trim() === String(run.target_count);
+}
+
+function saveRunTarget() {
+  return withAction(async () => {
+    const target = validateTargetCount(ui.runTarget.value);
+    const result = await setTargetCount(run.run_id, target);
+    ui.saveTarget.disabled = true;
+    await refreshRunList();
+    await refreshRun();
+    if (!result.changed) {
+      setStatus(`Target is already ${target}.`);
+      return;
+    }
+    const previous = result.run.target_history.at(-1).from;
+    setStatus(result.run.captured_count >= target
+      ? `Target changed ${previous} → ${target}. The target is reached: resolve reviews, then FINALISE RUN.`
+      : `Target changed ${previous} → ${target} (recorded in the audit log). ${target - result.run.captured_count} more post(s) to capture.`);
+  });
 }
 
 function renderLedger(current) {
@@ -429,7 +481,8 @@ function performAction(status) {
     const record = result.record;
     setStatus(`${record.status} saved as encounter ${record.encounter_sequence}${record.sample_sequence ? `, sample #${record.sample_sequence}` : ""}${record.revision_of ? " (review resolved)" : ""}.`);
     resetActionInputs(status);
-    if (result.run.captured_count > previousCount && result.run.captured_count % CHECKPOINT_INTERVAL === 0) {
+    const capturedNow = result.run.captured_count;
+    if (capturedNow > previousCount && (capturedNow % CHECKPOINT_INTERVAL === 0 || capturedNow === result.run.target_count)) {
       ui.checkpointText.textContent = result.run.captured_count >= result.run.target_count
         ? `Target reached (${result.run.captured_count}). Export a checkpoint, resolve reviews, then FINALISE RUN.`
         : `Checkpoint: ${result.run.captured_count} captured. Export a recovery package now.`;
