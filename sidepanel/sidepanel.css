@@ -64,3 +64,12 @@ li[data-state="muted"] { color: #65736c; }
 #ledger li[data-status="SKIPPED"] span { color: #53635b; }
 #ledger li[data-status="NEEDS_REVIEW"] span { color: #8a5600; font-weight: 600; }
 [hidden] { display: none !important; }
+.stepper { display: flex; align-items: stretch; gap: 0; }
+.stepper input { width: 6.5em; flex: 0 0 auto; text-align: center; border-radius: 0; -moz-appearance: textfield; }
+.stepper input::-webkit-inner-spin-button, .stepper input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.stepper .step { width: 2.4em; font-size: 16px; line-height: 1; }
+.stepper .step:first-child { border-radius: 6px 0 0 6px; border-right: 0; }
+.stepper .step:last-child { border-radius: 0 6px 6px 0; border-left: 0; }
+.target-row { display: flex; align-items: center; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+.target-row label { margin: 0; }
+#save-target:not(:disabled) { color: #fff; background: #165d50; border-color: #165d50; }
