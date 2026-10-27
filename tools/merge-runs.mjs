@@ -1,7 +1,8 @@
 import { mkdir, readFile, readdir, writeFile, stat } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 import { runQA } from "../lib/qa.js";
-import { toCsv, toJsonl } from "../lib/export.js";
+import { PACKAGE_FILES, REQUIRED_PACKAGE_FILES, toCsv, toJsonl } from "../lib/export.js";
+import { ANALYSIS_FORMAT_VERSION, buildAnalysisDataset } from "../lib/analysis.js";
 import { hashText } from "../lib/hash.js";
 import { textHash } from "../lib/normalize.js";
 import { SCHEMA_VERSION } from "../lib/schema.js";
@@ -28,10 +29,16 @@ if (!args.input || !args.output) {
           problems.push("qa_report.json is missing or does not report PASS.");
         }
         const qa = runQA(manifest, records, { final: true });
-        if (problems.length || qa.status !== "PASS") {
-          throw new Error([...problems, ...qa.errors].join("; "));
+        const { export_type: _exportType, ...run } = manifest;
+        const analysis = buildAnalysisDataset(run, records, qa, { final: true });
+        if (!files.has("analysis_dataset.json") || files.get("analysis_dataset.json") !== `${JSON.stringify(analysis, null, 2)}\n`) {
+          problems.push("analysis_dataset.json is missing, is not a FINAL export, or does not match dataset.jsonl.");
         }
-        accepted.push({ path, manifest, records, qa });
+        if (!analysis.completeness.ready_for_analysis) problems.push(...analysis.completeness.not_ready_reasons);
+        if (problems.length || qa.status !== "PASS") {
+          throw new Error([...new Set([...problems, ...qa.errors])].join("; "));
+        }
+        accepted.push({ path, manifest, records, qa, analysis });
       } catch (error) {
         rejected.push({ package: basename(path), errors: [error.message] });
       }
@@ -55,8 +62,7 @@ if (!args.input || !args.output) {
         schema_version: SCHEMA_VERSION,
         status: "FAIL",
         rejected
-      }, null, 2)}
-`, "utf8");
+      }, null, 2)}\n`, "utf8");
       throw new Error(`Rejected ${rejected.length} package(s); see merge_report.json. ${rejected.map((item) => `${item.package}: ${item.errors.join(", ")}`).join(" | ")}`);
     }
     if (!accepted.length) throw new Error("There are no valid run packages to merge.");
@@ -139,6 +145,27 @@ if (!args.input || !args.output) {
       "group_code", "run_id", "captured", "skipped", "comments_captured", "partial_threads", "date_start", "date_end", "post_time_span", "extension_version", "qa_result"
     ])}\r\n`, "utf8");
     await writeFile(join(outputDir, "merge_report.json"), `${JSON.stringify(report, null, 2)}\n`, "utf8");
+
+    // Analysis-ready JSON: one verified file per group, plus all groups in one document.
+    await mkdir(join(outputDir, "analysis"), { recursive: true });
+    const groupFiles = [];
+    for (const { manifest, analysis } of accepted) {
+      for (const post of analysis.posts) post.cross_group_duplicate = duplicateHashes.has(textHash(post.post_text));
+      const file = `analysis/${safeName(manifest.group_code)}__${safeName(manifest.run_id)}.json`;
+      await writeFile(join(outputDir, file), `${JSON.stringify(analysis, null, 2)}\n`, "utf8");
+      groupFiles.push({ group_code: manifest.group_code, run_id: manifest.run_id, file, ready_for_analysis: analysis.completeness.ready_for_analysis });
+    }
+    await writeFile(join(outputDir, "master_analysis.json"), `${JSON.stringify({
+      format: "tillit-master-analysis",
+      format_version: ANALYSIS_FORMAT_VERSION,
+      all_groups_ready: groupFiles.every((item) => item.ready_for_analysis),
+      group_count: accepted.length,
+      post_count: posts.length,
+      groups_index: groupFiles,
+      cross_group_duplicates: crossGroupDuplicates,
+      merge_warnings: mergeWarnings,
+      groups: accepted.map(({ analysis }) => analysis)
+    }, null, 2)}\n`, "utf8");
     console.log(`Merged ${accepted.length} validated run(s): ${posts.length} posts, ${comments.length} comments, ${crossGroupDuplicates.length} cross-group duplicate hash group(s).`);
   } catch (error) {
     console.error(error.message);
@@ -181,15 +208,11 @@ async function readPackage(path) {
   let files;
   if ((await stat(path)).isDirectory()) {
     files = new Map();
-    for (const name of [
-      "run_manifest.json", "dataset.jsonl", "posts.csv", "comments.csv", "ledger.csv",
-      "qa_report.json", "checksums.sha256", "README.txt",
-      "audit_log.jsonl"
-    ]) {
+    for (const name of PACKAGE_FILES) {
       try {
         files.set(name, await readFile(join(path, name), "utf8"));
       } catch (error) {
-        if (name !== "audit_log.jsonl" || error.code !== "ENOENT") throw error;
+        if (error.code !== "ENOENT") throw error;
       }
     }
   } else {
@@ -221,13 +244,15 @@ async function validateChecksums(files) {
     checkedFiles.add(match[2]);
     if (await hashText(files.get(match[2])) !== match[1].toLowerCase()) errors.push(`Checksum mismatch: ${match[2]}`);
   }
-  const allowed = new Set([
-    "run_manifest.json", "dataset.jsonl", "posts.csv", "comments.csv", "ledger.csv",
-    "qa_report.json", "checksums.sha256", "README.txt", "audit_log.jsonl"
-  ]);
+  const allowed = new Set(PACKAGE_FILES);
+  for (const name of REQUIRED_PACKAGE_FILES) if (!files.has(name)) errors.push(`Package file is missing: ${name}`);
   for (const name of files.keys()) {
     if (!allowed.has(name)) errors.push(`Unexpected package file: ${name}`);
     if (name !== "checksums.sha256" && !checkedFiles.has(name)) errors.push(`Package file is not checksummed: ${name}`);
   }
   return errors;
+}
+
+function safeName(value) {
+  return String(value).replace(/[^A-Za-z0-9._-]/g, "_");
 }
