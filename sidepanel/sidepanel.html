@@ -37,7 +37,12 @@
           <label>Group code<input id="group-code" required maxlength="64" autocomplete="off" placeholder="e.g. GF_US_01"></label>
           <label>Collector ID<input id="collector-id" required maxlength="64" autocomplete="off" placeholder="Internal code, e.g. TM03 (not an email)"></label>
           <label>Post-order label<input id="sort-label" required maxlength="120" placeholder="Exactly as shown, e.g. New posts"></label>
-          <label>Target<input id="target-count" type="number" value="150" min="150" max="150" readonly></label>
+          <label for="target-count">Target (substantive posts to capture)</label>
+          <div class="stepper">
+            <button type="button" class="step" data-target="target-count" data-step="-1" title="Decrease (Shift: −10)" aria-label="Decrease target">−</button>
+            <input id="target-count" type="number" inputmode="numeric" value="150" min="1" max="10000" step="1" required>
+            <button type="button" class="step" data-target="target-count" data-step="1" title="Increase (Shift: +10)" aria-label="Increase target">+</button>
+          </div>
           <p class="hint">Open the assigned group manually and select the agreed post order before starting. Do not search the group.</p>
           <button type="submit">Start New Run</button>
         </form>
@@ -50,6 +55,15 @@
           <progress id="progress" max="150" value="0"></progress>
           <span id="progress-percent">0.0%</span>
         </div>
+        <form id="run-target-form" class="target-row">
+          <label for="run-target">Target</label>
+          <div class="stepper">
+            <button type="button" class="step" data-target="run-target" data-step="-1" title="Decrease (Shift: −10)" aria-label="Decrease run target">−</button>
+            <input id="run-target" type="number" inputmode="numeric" min="1" max="10000" step="1" value="150">
+            <button type="button" class="step" data-target="run-target" data-step="1" title="Increase (Shift: +10)" aria-label="Increase run target">+</button>
+          </div>
+          <button id="save-target" type="submit" disabled>Set target</button>
+        </form>
         <div class="counters">
           <span>Captured <b id="captured-count">0 / 150</b></span>
           <span>Encountered <b id="encountered-count">0</b></span>
