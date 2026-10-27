@@ -179,10 +179,27 @@ test("enforces the capture target and refuses changes to a finalised run", async
   await storage.createRun(small);
   await storage.appendAction(small.run_id, post("1"), "CAPTURED");
   await assert.rejects(storage.appendAction(small.run_id, post("2"), "SKIPPED", { code: "OFF_TOPIC", note: "" }), /target of 1/);
+
+  // Raising the target re-opens capture; it can never drop below what is already captured.
+  const raised = await storage.setTargetCount(small.run_id, "3", { note: "Group is very active" });
+  assert.equal(raised.changed, true);
+  assert.equal(raised.run.target_count, 3);
+  await storage.appendAction(small.run_id, post("2"), "CAPTURED");
+  await assert.rejects(storage.setTargetCount(small.run_id, 1), /lower than the 2 posts already captured/);
+  await assert.rejects(storage.setTargetCount(small.run_id, 0), /whole number/);
+  const lowered = await storage.setTargetCount(small.run_id, 2);
+  assert.deepEqual(lowered.run.target_history.map(({ from, to }) => [from, to]), [[1, 3], [3, 2]]);
+  assert.equal((await storage.setTargetCount(small.run_id, 2)).changed, false);
+  const events = (await storage.listAudit(small.run_id)).filter((event) => event.action === "TARGET_CHANGED");
+  assert.equal(events[0].details.note, "Group is very active");
+  const smallRecords = await storage.listRecords(small.run_id);
+  assert.equal(runQA(lowered.run, smallRecords, { final: true }).status, "PASS", "a reduced target can be finalised");
+
   const finalRun = await storage.getRun(small.run_id);
   finalRun.completed_at = new Date().toISOString();
   await storage.updateRun(finalRun);
   await assert.rejects(storage.undoLastAction(small.run_id), /finalised/);
+  await assert.rejects(storage.setTargetCount(small.run_id, 5), /finalised/);
   await storage.setActiveRun(run.run_id);
 });
 
