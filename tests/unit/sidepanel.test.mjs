@@ -130,3 +130,53 @@ test("keyboard shortcut messages trigger the same human actions", async () => {
   await settle();
   assert.match(status(), /NEEDS_REVIEW saved|Duplicate blocked/);
 });
+
+test("target can be typed or stepped with − / +, changed mid-run, and a reduced target finalises", async () => {
+  const stepButton = (input, step) => $(`.step[data-target="${input}"][data-step="${step}"]`);
+  const shiftClick = (button) => button.dispatchEvent(new panel.window.MouseEvent("click", { bubbles: true, shiftKey: true }));
+
+  $("#target-count").value = "3";
+  stepButton("target-count", "-1").click();
+  assert.equal($("#target-count").value, "2");
+  shiftClick(stepButton("target-count", "1"));
+  assert.equal($("#target-count").value, "12", "Shift steps by 10");
+  $("#target-count").value = "2";
+  $("#group-code").value = "GF_US_02";
+  $("#new-run-form").dispatchEvent(new panel.window.Event("submit", { cancelable: true }));
+  await settle();
+  assert.match(status(), /^Started .*GF_US_02/);
+  assert.equal($("#captured-count").textContent, "0 / 2");
+  assert.equal($("#run-target").value, "2");
+  assert.equal($("#save-target").disabled, true);
+
+  const media = [...$("#post-select").options].find((option) => option.textContent.includes("/posts/202/"));
+  $("#post-select").value = media.value;
+  $("#post-select").dispatchEvent(new panel.window.Event("change"));
+  await click("#capture");
+  assert.equal($("#captured-count").textContent, "1 / 2");
+  await click("#finalise");
+  assert.match($("#qa-list").textContent, /exactly 2 captured posts/);
+
+  shiftClick(stepButton("run-target", "-1"));
+  assert.equal($("#run-target").value, "1", "stepping never goes below the posts already captured");
+  $("#run-target").value = "0";
+  $("#run-target").dispatchEvent(new panel.window.Event("input", { bubbles: true }));
+  $("#run-target-form").dispatchEvent(new panel.window.Event("submit", { cancelable: true }));
+  await settle();
+  assert.match(status(), /whole number from 1 to 10000/);
+  $("#run-target").value = "1";
+  $("#run-target").dispatchEvent(new panel.window.Event("input", { bubbles: true }));
+  assert.equal($("#save-target").disabled, false);
+  $("#run-target-form").dispatchEvent(new panel.window.Event("submit", { cancelable: true }));
+  await settle();
+  assert.match(status(), /Target changed 2 → 1\. The target is reached/);
+  assert.equal($("#captured-count").textContent, "1 / 1");
+  assert.equal($("#progress-percent").textContent, "100.0%");
+
+  const before = downloads.length;
+  await click("#finalise");
+  assert.match(status(), /passed final QA/);
+  assert.equal(downloads.length, before + 1);
+  assert.doesNotMatch(downloads.at(-1).filename, /CHECKPOINT/);
+  assert.equal($("#run-target").disabled, true, "target is locked once finalised");
+});
