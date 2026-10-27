@@ -4,7 +4,7 @@
 
 Use the extension only in a group you are authorised to review. Confirm the group rules, administrator permission where needed, your organisation's legal/privacy requirements, and current platform policy. If Facebook rate-limits you or shows a challenge, **stop**. Never try to get around it.
 
-Each group has one primary collector. Before starting, the assignment register records the group code, collector ID, target `150`, agreed post order, extension version, validator and Drive destination. If a group must be split between collectors, agree non-overlapping date windows in advance.
+Each group has one primary collector. Before starting, the assignment register records the group code, collector ID, target (default `150`), agreed post order, extension version, validator and Drive destination. If a group must be split between collectors, agree non-overlapping date windows in advance.
 
 ## Install and self-test
 
@@ -17,8 +17,18 @@ Each group has one primary collector. Before starting, the assignment register r
 ## Start a run
 
 1. Open the group yourself and choose the agreed post order in Facebook. Do not search within the group.
-2. In **New Run**, enter the internal group code, your collector code (for example `TM03`; email addresses are refused) and the post-order label exactly as Facebook shows it. The target is fixed at 150.
+2. In **New Run**, enter the internal group code, your collector code (for example `TM03`; email addresses are refused) and the post-order label exactly as Facebook shows it. Set the **Target** with the − / + buttons (Shift+click steps by 10) or type any number from 1 to 10,000. The default is 150.
 3. Start from the agreed top of the feed. The first post you process is recorded as the start marker.
+
+## Changing the target during a run
+
+The **Target** row under the progress bar works the same way as in New Run: − / + (Shift for ±10) or type a number. Then press **Set target** or Enter.
+
+- **Increase** it to keep collecting after the current target is reached.
+- **Reduce** it to finish earlier. It cannot go below the posts already captured; correct surplus captures to SKIPPED first.
+- Once captured posts equal the target and nothing is in NEEDS REVIEW, **FINALISE RUN** is allowed.
+
+Every change is recorded in `run_manifest.json` (`target_history`), in the audit log, and as a QA warning. Validators can see it, so agree changes with the research lead and keep targets consistent across groups that will be compared. The target is locked once a run is finalised.
 
 ## Process every post, in order
 
@@ -48,12 +58,12 @@ A post already in the ledger cannot be recorded again: the panel shows **Duplica
 
 - **UNDO LAST** reverts only the most recent status action. A fresh action becomes NEEDS REVIEW; a revision restores the previous version. History is never erased.
 - **RECAPTURE CURRENT** creates a linked revision of the matching captured post. It keeps the same sample number, and the original stays in the dataset.
-- **Correct…** (on any ledger entry) handles older mistakes, such as a substantive post skipped by mistake. Choose the new status and give a reason; the correction is a linked revision with an audit-log entry. To correct to CAPTURED, reopen the post and have it selected so fresh content is captured. Sample numbers always follow encounter order, so the final sample is still exactly 1–150.
+- **Correct…** (on any ledger entry) handles older mistakes, such as a substantive post skipped by mistake. Choose the new status and give a reason; the correction is a linked revision with an audit-log entry. To correct to CAPTURED, reopen the post and have it selected so fresh content is captured. Sample numbers always follow encounter order, so the final sample is still exactly 1–target.
 - Resolve every NEEDS REVIEW item before finalising: act on the same post again (CAPTURE or SKIP), or use **Correct…**.
 
 ## Checkpoints and recovery
 
-Every action is committed to IndexedDB immediately; there is no Save button. At 25, 50, 75, 100, 125 and 150 captures, a banner offers a checkpoint export. **EXPORT CHECKPOINT** works at any time and produces `…_CHECKPOINT_nnn.zip`. A checkpoint is a recovery copy, not a submission, and may show QA errors mid-run.
+Every action is committed to IndexedDB immediately; there is no Save button. Every 25 captures, and when the target is reached, a banner offers a checkpoint export. **EXPORT CHECKPOINT** works at any time and produces `…_CHECKPOINT_nnn.zip`. A checkpoint is a recovery copy, not a submission, and may show QA errors mid-run.
 
 After a browser restart the panel restores the active run and shows the last captured and last processed post. Confirm your position in the Facebook feed before continuing. If the counters look wrong after a restart, stop, run **RUN QA**, and restore from the latest checkpoint if needed.
 
@@ -62,11 +72,13 @@ To update the extension mid-run: export a checkpoint, replace the folder, click 
 ## Finalise and upload
 
 1. **RUN QA** lists errors and warnings in the panel.
-2. **FINALISE RUN** refuses unless there are exactly 150 current captured posts (sample 1–150), no NEEDS REVIEW items, no unresolved critical warnings, every skip has a reason, and the privacy checks pass. When everything passes, it downloads `TILLIT_FB_<group>_<collector>_<YYYYMMDD>_v<version>.zip`.
+2. **FINALISE RUN** refuses unless the current captured posts exactly equal the run's target (sample 1–target), no NEEDS REVIEW items, no unresolved critical warnings, every skip has a reason, and the privacy checks pass. When everything passes, it downloads `TILLIT_FB_<group>_<collector>_<YYYYMMDD>_v<version>.zip`.
 3. Upload that ZIP **unchanged** to `01_INCOMING/<group code>/` on the Shared Drive. Paste the link into the Collection Register and set QA status to IN REVIEW.
 4. Keep local data until the validator marks PASS, then follow the retention policy.
 
-Package contents: `run_manifest.json`, `dataset.jsonl`, `posts.csv`, `comments.csv`, `ledger.csv`, `qa_report.json`, `audit_log.jsonl`, `checksums.sha256` and `README.txt` (which lists known exceptions).
+Package contents: `run_manifest.json`, `dataset.jsonl`, `posts.csv`, `comments.csv`, `ledger.csv`, `qa_report.json`, `audit_log.jsonl`, `analysis_dataset.json`, `checksums.sha256` and `README.txt` (which lists known exceptions).
+
+**For analysis (including AI analysis) use `analysis_dataset.json`.** It is one JSON document per group. `completeness.ready_for_analysis` is `true` only for a final package that passed QA with exactly the target number of posts and no unresolved critical warnings; otherwise `not_ready_reasons` explains why. It also contains the sampling ledger and the captured posts with comment threads nested under each post. The validator rebuilds this file from `dataset.jsonl` and rejects the package if the two differ. After merging, `04_MASTER/analysis/<group>__<run>.json` holds each group's file and `master_analysis.json` holds all groups together.
 
 ## Validator checklist (second team member)
 
