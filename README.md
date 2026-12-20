@@ -1,4 +1,4 @@
-# TilliT Facebook Group Research Collector
+# Facebook Group Research Collector
 
 Human-operated Chrome Manifest V3 extension for authorised researchers. Work through a Facebook group in the agreed order and explicitly mark every encountered post **CAPTURE**, **SKIP** (with a reason), or **NEEDS REVIEW**. Each run captures a set number of substantive posts: 150 by default, adjustable per run (1–10,000) with the − / + target control. Skipped and review items stay in the audit ledger.
 
