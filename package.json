@@ -1,0 +1,19 @@
+{
+  "name": "tillit-facebook-group-research-collector",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/unit/*.test.mjs",
+    "validate:fixture": "node tools/validate-export.mjs tests/fixtures/sample-run.json",
+    "validate": "node tools/validate-export.mjs",
+    "merge:runs": "node tools/merge-runs.mjs",
+    "release": "node tools/build-release.mjs"
+  },
+  "devDependencies": {
+    "jsdom": "26.1.0"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

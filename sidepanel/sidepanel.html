@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; object-src 'none'">
+    <title>TilliT FB Research Collector</title>
+    <link rel="stylesheet" href="sidepanel.css">
+  </head>
+  <body>
+    <header>
+      <div class="title-row">
+        <div>
+          <h1>TilliT FB Research Collector</h1>
+          <p id="version"></p>
+        </div>
+        <div class="header-actions">
+          <span id="parser-health" class="pill" data-state="unknown">Parser: –</span>
+          <button id="self-test" type="button">Self Test</button>
+        </div>
+      </div>
+      <p id="status" role="status">Loading local runs…</p>
+    </header>
+
+    <main>
+      <div id="checkpoint-banner" class="banner" hidden>
+        <span id="checkpoint-text"></span>
+        <div class="banner-actions">
+          <button id="checkpoint-now" type="button">Export checkpoint now</button>
+          <button id="checkpoint-dismiss" type="button">Later</button>
+        </div>
+      </div>
+
+      <details id="new-run" class="panel">
+        <summary>New Run</summary>
+        <form id="new-run-form">
+          <label>Group code<input id="group-code" required maxlength="64" autocomplete="off" placeholder="e.g. GF_US_01"></label>
+          <label>Collector ID<input id="collector-id" required maxlength="64" autocomplete="off" placeholder="Internal code, e.g. TM03 (not an email)"></label>
+          <label>Post-order label<input id="sort-label" required maxlength="120" placeholder="Exactly as shown, e.g. New posts"></label>
+          <label for="target-count">Target (substantive posts to capture)</label>
+          <div class="stepper">
+            <button type="button" class="step" data-target="target-count" data-step="-1" title="Decrease (Shift: −10)" aria-label="Decrease target">−</button>
+            <input id="target-count" type="number" inputmode="numeric" value="150" min="1" max="10000" step="1" required>
+            <button type="button" class="step" data-target="target-count" data-step="1" title="Increase (Shift: +10)" aria-label="Increase target">+</button>
+          </div>
+          <p class="hint">Open the assigned group manually and select the agreed post order before starting. Do not search the group.</p>
+          <button type="submit">Start New Run</button>
+        </form>
+      </details>
+
+      <section class="panel">
+        <label>Run<select id="run-select"></select></label>
+        <div id="run-summary">No run selected.</div>
+        <div class="progress-row">
+          <progress id="progress" max="150" value="0"></progress>
+          <span id="progress-percent">0.0%</span>
+        </div>
+        <form id="run-target-form" class="target-row">
+          <label for="run-target">Target</label>
+          <div class="stepper">
+            <button type="button" class="step" data-target="run-target" data-step="-1" title="Decrease (Shift: −10)" aria-label="Decrease run target">−</button>
+            <input id="run-target" type="number" inputmode="numeric" min="1" max="10000" step="1" value="150">
+            <button type="button" class="step" data-target="run-target" data-step="1" title="Increase (Shift: +10)" aria-label="Increase run target">+</button>
+          </div>
+          <button id="save-target" type="submit" disabled>Set target</button>
+        </form>
+        <div class="counters">
+          <span>Captured <b id="captured-count">0 / 150</b></span>
+          <span>Encountered <b id="encountered-count">0</b></span>
+          <span>Skipped <b id="skipped-count">0</b></span>
+          <span>Needs review <b id="review-count">0</b></span>
+          <span>Duplicates blocked <b id="duplicate-count">0</b></span>
+          <span>Critical warnings <b id="critical-count">0</b></span>
+          <span>Records with warnings <b id="warning-count">0</b></span>
+          <span>Partial threads <b id="partial-count">0</b></span>
+        </div>
+        <p id="last-processed"></p>
+      </section>
+
+      <section class="panel">
+        <div class="section-heading">
+          <h2>Current post</h2>
+          <button id="refresh-page" type="button">Refresh</button>
+        </div>
+        <p id="page-state">Open an authorised Facebook group page and refresh detections.</p>
+        <label>Detected post<select id="post-select"></select></label>
+        <ul id="completeness" class="completeness"><li>No post selected.</li></ul>
+        <label id="override-label" hidden>Critical warning override note
+          <input id="override-note" maxlength="500" placeholder="Why this capture is acceptable as-is">
+        </label>
+        <div class="button-grid">
+          <button id="capture" type="button" title="Alt+Shift+C">CAPTURE</button>
+          <button id="skip" type="button" title="Alt+Shift+S">SKIP</button>
+          <button id="review" type="button" title="Alt+Shift+R">NEEDS REVIEW</button>
+          <button id="recapture" type="button">RECAPTURE CURRENT</button>
+        </div>
+        <label>Skip reason
+          <select id="skip-reason" class="skip-reason-select"></select>
+        </label>
+        <label id="skip-note-label" hidden>Skip note<input id="skip-note" maxlength="500"></label>
+        <label class="checkbox-label"><input id="partial-thread" type="checkbox"> Mark thread partial / platform stopped loading</label>
+        <label id="partial-note-label" hidden>Partial-thread note<input id="partial-note" maxlength="500" placeholder="e.g. Platform would not load further comments"></label>
+      </section>
+
+      <section class="panel">
+        <h2>Run actions</h2>
+        <div class="button-grid">
+          <button id="undo" type="button">UNDO LAST</button>
+          <button id="checkpoint" type="button">EXPORT CHECKPOINT</button>
+          <button id="run-qa" type="button">RUN QA</button>
+          <button id="finalise" type="button">FINALISE RUN</button>
+        </div>
+        <div id="qa-output" hidden>
+          <p id="qa-heading"></p>
+          <ul id="qa-list"></ul>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2>Encounter ledger</h2>
+        <form id="correction-form" class="correction" hidden>
+          <p id="correction-target"></p>
+          <label>Change status to
+            <select id="correction-status">
+              <option value="SKIPPED">SKIPPED</option>
+              <option value="NEEDS_REVIEW">NEEDS REVIEW</option>
+              <option value="CAPTURED">CAPTURED (post must be selected above)</option>
+            </select>
+          </label>
+          <label id="correction-reason-label">Skip reason<select id="correction-skip-reason" class="skip-reason-select"></select></label>
+          <label>Correction reason (audit log)<input id="correction-note" required maxlength="500"></label>
+          <div class="button-grid">
+            <button type="submit">Apply correction</button>
+            <button id="correction-cancel" type="button">Cancel</button>
+          </div>
+        </form>
+        <ol id="ledger"></ol>
+      </section>
+    </main>
+    <script type="module" src="sidepanel.js"></script>
+  </body>
+</html>

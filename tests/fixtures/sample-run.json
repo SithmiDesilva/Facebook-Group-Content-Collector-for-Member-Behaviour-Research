@@ -1,0 +1,32 @@
+[
+  {
+    "record_id": "fixture-1",
+    "run_id": "fixture-run",
+    "encounter_sequence": 1,
+    "sample_sequence": 1,
+    "status": "CAPTURED",
+    "skip_reason": null,
+    "source_url": "https://www.facebook.com/groups/example/posts/1/",
+    "source_warning": null,
+    "post_id": "1",
+    "post_time_visible": "2h",
+    "post_text": "Sanitised example research post.",
+    "media_only": false,
+    "outbound_links": [],
+    "reported_comment_count": 1,
+    "captured_top_level_comments": 1,
+    "captured_replies": 0,
+    "comments": [],
+    "collapsed_controls_detected": 0,
+    "body_see_more_detected": false,
+    "detected_comment_sort": "All comments",
+    "partial_thread": false,
+    "warnings": [],
+    "critical_warnings": [],
+    "content_hash": "fixture-hash",
+    "captured_at": "2026-01-01T00:00:00.000Z",
+    "revision_of": null,
+    "is_current": true,
+    "anonymisation_mode": "no-author-export"
+  }
+]
